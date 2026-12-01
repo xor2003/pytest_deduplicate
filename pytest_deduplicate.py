@@ -428,38 +428,46 @@ class FindDuplicateCoverage:
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
         root = session.config.rootpath
-        for definitions in session._fixturemanager._arg2fixturedefs.values():
-            for fixture in definitions:
-                if not fixture.has_location:
+        manager = session._fixturemanager
+        enumerate_defs = getattr(manager, "_get_all_fixture_defs", None)
+        fixtures: Iterable[pytest.FixtureDef[Any]]
+        if enumerate_defs is None:
+            legacy_defs = getattr(manager, "_arg2fixturedefs")
+            fixtures = (fixture for definitions in legacy_defs.values() for fixture in definitions)
+        else:
+            fixtures = enumerate_defs()
+        for fixture in fixtures:
+            located = getattr(fixture, "_has_location", None)
+            if not (fixture.has_location if located is None else located):
+                continue
+            func = inspect.unwrap(fixture.func)
+            code = getattr(func, "__code__", None)
+            if code is None:
+                continue
+            path = Path(code.co_filename).resolve()
+            if root not in path.parents:
+                continue
+            if fixture not in self.fixture_setups:
+                kind = ("unused_in_run" if fixture in self.fixture_consumers
+                        else "no_observed_consumer")
+            elif fixture.params is None and len(fixture.argnames) == 1:
+                try:
+                    node = ast.parse(textwrap.dedent(inspect.getsource(func))).body[0]
+                except (OSError, SyntaxError, TypeError):
                     continue
-                func = inspect.unwrap(fixture.func)
-                code = getattr(func, "__code__", None)
-                if code is None:
+                if not isinstance(node, ast.FunctionDef):
                     continue
-                path = Path(code.co_filename).resolve()
-                if root not in path.parents:
+                body = node.body[1:] if ast.get_docstring(node) is not None else node.body
+                if not (len(body) == 1 and isinstance(body[0], ast.Return)
+                        and isinstance(body[0].value, ast.Name)
+                        and body[0].value.id == fixture.argnames[0]):
                     continue
-                if fixture not in self.fixture_setups:
-                    kind = ("unused_in_run" if fixture in self.fixture_consumers
-                            else "no_observed_consumer")
-                elif fixture.params is None and len(fixture.argnames) == 1:
-                    try:
-                        node = ast.parse(textwrap.dedent(inspect.getsource(func))).body[0]
-                    except (OSError, SyntaxError, TypeError):
-                        continue
-                    if not isinstance(node, ast.FunctionDef):
-                        continue
-                    body = node.body[1:] if ast.get_docstring(node) is not None else node.body
-                    if not (len(body) == 1 and isinstance(body[0], ast.Return)
-                            and isinstance(body[0].value, ast.Name)
-                            and body[0].value.id == fixture.argnames[0]):
-                        continue
-                    kind = "forwarding_fixture"
-                else:
-                    continue
-                self.fixture_findings.append(dict(kind=kind, name=fixture.argname,
-                                                  file=str(path.relative_to(root)),
-                                                  line=code.co_firstlineno))
+                kind = "forwarding_fixture"
+            else:
+                continue
+            self.fixture_findings.append(dict(kind=kind, name=fixture.argname,
+                                              file=str(path.relative_to(root)),
+                                              line=code.co_firstlineno))
         self.close()
 
     def close(self) -> None:

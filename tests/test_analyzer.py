@@ -88,7 +88,7 @@ def test_different_fixture_calls_are_distinguished(tmp_path: Path) -> None:
     result = run_suite(tmp_path, {
         "product.py": "def first():\n    return 1\ndef second():\n    return 2\n",
         "test_example.py": "import pytest\nfrom product import first, second\n@pytest.fixture\ndef one():\n    return first()\n@pytest.fixture\ndef two():\n    return second()\ndef test_a(one):\n    assert one == 1\ndef test_b(two):\n    assert two == 2\n",
-    })
+    }, "--source", "product.py", "--coverage-phase", "all")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "W001" not in result.stdout
 
