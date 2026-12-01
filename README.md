@@ -94,10 +94,13 @@ group does not validate the whole group. Pairwise mutant differences do not
 prove anything about the fault-detection union of a combined finding. No status
 authorizes automatic removal.
 
-`tests[].phase_file_arcs` separates setup/call/teardown evidence. By default,
-comparisons use all observed protocol activity. Use `--coverage-phase call` to
-compare test calls without fixture setup/teardown. Shared fixtures remain
-attributed only when executed; phases are not reconstructed for other tests.
+`tests[].phase_file_arcs` separates setup/call/teardown evidence. Live comparisons default to the test call with fixture setup excluded,
+including setup triggered by `request.getfixturevalue`. A direct call by the test
+still counts when a fixture executed the same lines. A passing test with measured
+fixture setup and zero direct arcs is flagged as `fixture_only`. Use `--source`
+to define the application scope. Shared fixtures contribute evidence only when
+they execute. Use `--coverage-phase call` for the full call or
+`--coverage-phase all` for the whole protocol.
 
 ## Import pytest-cov and xdist results
 
@@ -185,3 +188,25 @@ CI covers Python 3.9–3.14, minimum/current dependency combinations, and a Wind
 The build checker stages an explicit set of release files, excluding unrelated local Cython experiments and untracked `setup.py` files. If such an experimental setup script is present in your working directory, use the checker for release validation; a direct `pip install .` can invoke that script. The committed project uses the pure-Python modules declared in `pyproject.toml`.
 
 Python 3.8 is no longer advertised: the original runtime type aliases already required 3.9, and the mutation sampler now explicitly uses Python 3.9's AST support.
+
+After installation, run `pytest --deduplicate` to analyze the current pytest session.
+For continuous use, add `--deduplicate` to pytest's `addopts`. This mode
+uses the serial coverage collector and prints its report in the terminal.
+
+Live runs include fixture diagnostics in text and JSON (`fixture_findings`).
+A project fixture with no resolved consumer in the collected items, a requested
+fixture that did not execute, or a fixture that simply returns its dependency is
+a review candidate for the selected run. A repeated fixture name within one
+`usefixtures` marker requests the same setup twice in the declaration. Pytest
+sets it up once. The analyzer reports the redundant request and exits with code
+1 after an otherwise successful run. Existing pytest failure codes take priority.
+
+Parameterized functions are compared once, using the union of their cases'
+direct coverage. JSON stores individual outcomes and arcs in `tests[].cases`.
+A failed or skipped case makes the function ineligible for overlap comparisons.
+Fixture diagnostics describe the collected selection, including path, keyword
+and marker filters. Dynamic requests count when observed. A fixture-only flag
+can also originate from a fixture finalizer in teardown. The in-session options
+`--deduplicate-source`, `--deduplicate-json` and `--deduplicate-html` select the
+application path and output files. An unreachable top-level `pass` immediately
+following `return` or `raise` in a test also sets exit code 1.

@@ -1,35 +1,42 @@
 """Run a bounded many-module benchmark against pristine and cached analyzer sources."""
+from __future__ import annotations
+
 import argparse
 import hashlib
 import importlib
 import json
 import os
-from pathlib import Path
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from pytest_deduplicate import FindDuplicateCoverage
+from typing import Any
 
 
-def child(source, metrics_path, report_path):
+def child(source: str, metrics_path: str | Path, report_path: str | Path) -> int:
     sys.path.insert(0, os.getcwd())
     sys.path.insert(0, source)
     analyzer = importlib.import_module('pytest_deduplicate')
     metrics = {'requests': 0, 'hits': 0, 'misses': 0}
     original = getattr(analyzer.FindDuplicateCoverage, 'source_path', None)
     if original:
-        def source_path(self, filename):
+        def source_path(self: FindDuplicateCoverage, filename: str) -> Path | None:
             metrics['requests'] += 1
             metrics['hits' if filename in self._source_path_cache else 'misses'] += 1
-            return original(self, filename)
+            return cast("Path | None", original(self, filename))
         analyzer.FindDuplicateCoverage.source_path = source_path
     status = analyzer.main(['--source', 'app', '--coverage-phase', 'call', '--json', report_path, '-q', 'tests'])
     Path(metrics_path).write_text(json.dumps(metrics))
-    return status
+    return int(status)
 
 
-def snapshot(report):
+def snapshot(report: dict[str, Any]) -> dict[str, Any]:
     return {
         'tests': [dict({key: test[key] for key in ('nodeid', 'eligible', 'file_arcs', 'phase_file_arcs')},
                        phases={phase: {key: values[key] for key in ('outcome', 'xfail')}
@@ -39,7 +46,7 @@ def snapshot(report):
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--child', nargs=3)
     parser.add_argument('--modules', type=int, default=80)

@@ -1,18 +1,20 @@
 """Reproduce a bounded, synthetic collector benchmark without project fixtures."""
+from __future__ import annotations
+
 import argparse
 import json
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 import coverage
 import pytest
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tests", type=int, default=200)
     parser.add_argument("--runs", type=int, default=3)

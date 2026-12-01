@@ -1,9 +1,13 @@
 """Independent set oracles and generated real programs, with reproducible examples."""
-from itertools import combinations
+from __future__ import annotations
 
-from hypothesis import given, settings, strategies as st
+from typing import Any
 
-from pytest_deduplicate import TestCoverage as Coverage, coverage_signature, find_fully_overlapped_sets
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from pytest_deduplicate import TestCoverage as Coverage
+from pytest_deduplicate import coverage_signature, find_fully_overlapped_sets
 from pytest_deduplicate_review import assess_findings, select_candidates
 from tests.test_analyzer import run_suite
 from tests.test_features import load_report
@@ -12,12 +16,12 @@ ARCS = st.dictionaries(st.sampled_from(['a.py', 'b.py', 'c.py']),
                        st.sets(st.tuples(st.integers(-3, 9), st.integers(-3, 9)), max_size=12))
 
 
-def flat(arcs):
+def flat(arcs: dict[str, set[tuple[int, int]]]) -> set[tuple[str, int, int]]:
     return {(file, a, b) for file, pairs in arcs.items() for a, b in pairs}
 
 
 @given(ARCS, ARCS)
-def test_set_algebra_matches_flat_oracle(left, right):
+def test_set_algebra_matches_flat_oracle(left: dict[str, set[tuple[int, int]]], right: dict[str, set[tuple[int, int]]]) -> None:
     a, b = Coverage([], left), Coverage([], right)
     x, y = flat(left), flat(right)
     assert flat((a & b).file_arcs) == x & y
@@ -28,7 +32,7 @@ def test_set_algebra_matches_flat_oracle(left, right):
 
 
 @given(st.lists(ARCS, max_size=12))
-def test_combined_detection_matches_exhaustive_union_oracle(arcs):
+def test_combined_detection_matches_exhaustive_union_oracle(arcs: list[dict[str, set[tuple[int, int]]]]) -> None:
     groups = [Coverage([], a) for a in arcs if flat(a)]
     found = {id(big) for big, small in find_fully_overlapped_sets(groups)}
     expected = {id(big) for big in groups
@@ -39,7 +43,7 @@ def test_combined_detection_matches_exhaustive_union_oracle(arcs):
         assert all(len(s) < len(big) for s in small)
 
 
-def report_for_groups(groups):
+def report_for_groups(groups: list[set[str]]) -> dict[str, Any]:
     ids = sorted(set(n for group in groups for n in group))
     return {'errors': [], 'pytest_exit_code': 0,
             'tests': [{'nodeid': n, 'duration': i / 10, 'location': {'file': n.split('::')[0]}}
@@ -50,7 +54,7 @@ def report_for_groups(groups):
 
 @given(st.lists(st.sets(st.sampled_from(['a::1', 'a::2', 'b::1', 'b::2', 'c::1']), min_size=2), max_size=8),
        st.integers(1, 8))
-def test_selection_budget_and_comparison_integrity(groups, limit):
+def test_selection_budget_and_comparison_integrity(groups: list[set[str]], limit: int) -> None:
     report = report_for_groups(groups)
     result = select_candidates(report, limit)
     chosen = set(result['selected'])
@@ -66,7 +70,7 @@ def test_selection_budget_and_comparison_integrity(groups, limit):
         assert set(reason['tests']) <= chosen
 
 
-def test_assessment_does_not_hide_incomplete_group_or_unstable_evidence():
+def test_assessment_does_not_hide_incomplete_group_or_unstable_evidence() -> None:
     report = report_for_groups([{'a', 'b', 'c'}])
     report['stability'] = {'tests': {'a': {'status': 'stable_in_checked_runs'}, 'b': {'status': 'stable_in_checked_runs'}}}
     assess_findings(report)
@@ -80,7 +84,7 @@ def test_assessment_does_not_hide_incomplete_group_or_unstable_evidence():
 
 @settings(max_examples=5, deadline=None)
 @given(st.integers(-100, 100))
-def test_generated_program_has_known_overlap(boundary):
+def test_generated_program_has_known_overlap(boundary: int) -> None:
     # Fresh directory per generated example, independent of pytest fixture lifetime.
     import tempfile
     from pathlib import Path
@@ -99,7 +103,7 @@ def test_generated_program_has_known_overlap(boundary):
 
 
 @given(st.lists(ARCS, max_size=15))
-def test_inverted_containment_matches_quadratic_oracle(arcs):
+def test_inverted_containment_matches_quadratic_oracle(arcs: list[dict[str, set[tuple[int, int]]]]) -> None:
     from pytest_deduplicate_index import ArcIndex
     groups = [Coverage([], a) for a in arcs]
     expected = {(i, j) for i, a in enumerate(arcs) for j, b in enumerate(arcs)

@@ -1,11 +1,14 @@
 """Conservative evidence aggregation and bounded comparison selection."""
+from __future__ import annotations
+
+from typing import Any
 
 
-def members(finding):
+def members(finding: dict[str, Any]) -> list[str]:
     return sorted(set(finding['tests'] + finding['other_tests']))
 
 
-def assess_findings(report):
+def assess_findings(report: dict[str, Any]) -> None:
     """Keep observed overlap, stability and sampled faults as separate evidence."""
     stability = report.get('stability', {}).get('tests', {})
     comparisons = {frozenset(c['tests']): c for c in report.get('mutations', {}).get('comparisons', [])}
@@ -50,7 +53,7 @@ def assess_findings(report):
         }
 
 
-def select_candidates(report, limit):
+def select_candidates(report: dict[str, Any], limit: int) -> dict[str, Any]:
     """Select whole findings first, then useful pairs for oversized identical groups.
 
     Greedy priority balances new test modules, measured duration, and shared arcs.
@@ -67,13 +70,15 @@ def select_candidates(report, limit):
             # A bounded set of pairs avoids quadratic memory for large groups.
             ranked = sorted(ids, key=lambda n: (-tests[n]['duration'], n))
             units.extend((index, [ranked[0], n]) for n in ranked[1:])
-    selected, reasons, modules = set(), [], set()
+    selected: set[str] = set()
+    reasons = []
+    modules: set[str] = set()
     while True:
         available = [(i, ids) for i, ids in units
                      if set(ids) - selected and len(selected | set(ids)) <= limit]
         if not available:
             break
-        def priority(unit):
+        def priority(unit: tuple[int, list[str]]) -> tuple[int, float, int, int, tuple[str, ...], int]:
             i, ids = unit
             added = set(ids) - selected
             new_modules = {tests[n]['location']['file'] for n in added} - modules

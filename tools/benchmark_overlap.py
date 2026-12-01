@@ -1,17 +1,19 @@
 """Measure exact inverted containment against a quadratic oracle on fixed data."""
+from __future__ import annotations
+
 import json
-from pathlib import Path
 import random
 import statistics
 import sys
 import time
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pytest_deduplicate import TestCoverage
 from pytest_deduplicate_index import ArcIndex
 
 
-def main():
+def main() -> None:
     result = {}
     for label in ('sparse', 'shared'):
         rng = random.Random(17)
@@ -21,7 +23,7 @@ def main():
             start = index * 20 if label == 'sparse' else 0
             arcs = {(n, n + 1) for n in rng.sample(range(start, start + 100), 8)}
             groups.append(TestCoverage([], {'product.py': arcs}))
-        samples = {'quadratic': [], 'indexed': []}
+        samples: dict[str, list[float]] = {'quadratic': [], 'indexed': []}
         for _ in range(3):
             started = time.perf_counter()
             expected = [(i, j) for i, left in enumerate(groups) for j, right in enumerate(groups)

@@ -1,20 +1,22 @@
 """Compare coverage importers using generated, sparse per-test branch evidence."""
+from __future__ import annotations
+
 import argparse
 import hashlib
 import importlib
 import json
 import os
-from pathlib import Path
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from coverage import CoverageData
 
 
-def child(source):
+def child(source: str) -> None:
     sys.path.insert(0, source)
     analyzer = importlib.import_module('pytest_deduplicate')
     importer = importlib.import_module('pytest_deduplicate_import')
@@ -30,7 +32,7 @@ def child(source):
                       'evidence_sha256': hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()}))
 
 
-def fixture(root, modules, tests):
+def fixture(root: Path, modules: int, tests: int) -> None:
     app = root / 'app'
     app.mkdir()
     paths = [app / ('module_%d.py' % index) for index in range(modules)]
@@ -56,7 +58,7 @@ def fixture(root, modules, tests):
     (root / 'outcomes.json').write_text(json.dumps(manifest))
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--child', help=argparse.SUPPRESS)
     parser.add_argument('--baseline-source')

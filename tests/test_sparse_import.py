@@ -1,14 +1,19 @@
 """Coverage imports preserve observations when tests touch disjoint source files."""
-import json
+from __future__ import annotations
 
-from coverage import CoverageData
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
 import pytest
+from coverage import CoverageData
 
 from pytest_deduplicate import FindDuplicateCoverage, build_report
 from pytest_deduplicate_import import digest, import_coverage
 
 
-def import_dataset(tmp_path, monkeypatch, contexts, phase='all', source=(), omit=(), excluded=None):
+def import_dataset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contexts: dict[str, dict[str, set[tuple[int, int]]]], phase: str='all', source: Sequence[str]=(), omit: Sequence[str]=(), excluded: dict[str, list[int]] | None=None) -> tuple[FindDuplicateCoverage, dict[str, Any]]:
     monkeypatch.chdir(tmp_path)
     files = {name for arcs_by_file in contexts.values() for name in arcs_by_file}
     for name in files:
@@ -48,7 +53,7 @@ def import_dataset(tmp_path, monkeypatch, contexts, phase='all', source=(), omit
 
 
 @pytest.mark.parametrize('phase', ['all', 'call'])
-def test_disjoint_file_import_retains_phase_scope_and_file_identity(tmp_path, monkeypatch, phase):
+def test_disjoint_file_import_retains_phase_scope_and_file_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str) -> None:
     ordinary = {(-1, 2), (2, -1)}
     cleanup = {(-3, 4), (4, -3)}
     plugin, metadata = import_dataset(tmp_path, monkeypatch, {
@@ -80,7 +85,7 @@ def test_disjoint_file_import_retains_phase_scope_and_file_identity(tmp_path, mo
     assert build_report(plugin, 0, 0)['findings'] == []
 
 
-def test_missing_coverage_is_distinct_from_filtered_empty_phases(tmp_path, monkeypatch):
+def test_missing_coverage_is_distinct_from_filtered_empty_phases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ordinary = {(-1, 2), (2, -1)}
     plugin, _ = import_dataset(tmp_path, monkeypatch, {
         'test_example.py::test_value|setup': {'outside.py': ordinary},
@@ -92,7 +97,7 @@ def test_missing_coverage_is_distinct_from_filtered_empty_phases(tmp_path, monke
     assert observation['eligible']
 
 
-def test_negative_only_context_arcs_survive_alongside_line_contexts(tmp_path, monkeypatch):
+def test_negative_only_context_arcs_survive_alongside_line_contexts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     negative = {(-7, -7)}
     ordinary = {(-1, 2), (2, -1)}
     contexts = {
@@ -109,7 +114,7 @@ def test_negative_only_context_arcs_survive_alongside_line_contexts(tmp_path, mo
         assert observation['file_arcs'] == expected
 
 
-def test_sparse_import_preserves_source_omit_and_test_body_filters(tmp_path, monkeypatch):
+def test_sparse_import_preserves_source_omit_and_test_body_filters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ordinary = {(-1, 2), (2, -1)}
     test_body = {(-3, 4), (4, -3)}
     plugin, _ = import_dataset(tmp_path, monkeypatch, {

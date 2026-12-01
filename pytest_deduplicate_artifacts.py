@@ -1,18 +1,21 @@
 """Stable review identities, conservative baseline diffs and standalone HTML."""
+from __future__ import annotations
+
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 
-def hash_json(value):
+def hash_json(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def decorate(report):
+def decorate(report: dict[str, Any]) -> None:
     root = Path(report['root'])
     paths = {f for test in report['tests'] for f in test['file_arcs']}
     paths.update(test['location']['file'] for test in report['tests'])
-    hashes = {}
+    hashes: dict[str, str | None] = {}
     for file in sorted(paths):
         try:
             hashes[file] = hashlib.sha256((root / file).read_bytes()).hexdigest()
@@ -22,13 +25,13 @@ def decorate(report):
     scope['measurement'] = report.get('import', {}).get('phase_scope', 'live-per-test-protocol')
     scope['omit'] = [p for p in scope.get('omit', []) if not p.endswith('pytest_deduplicate*.py')]
     report['evidence'] = {'files': hashes, 'scope_sha256': hash_json(scope),
-                          'inventory_sha256': hash_json(sorted(t['nodeid'] for t in report['tests']))}
+                          'inventory_sha256': hash_json(sorted(c["nodeid"] for t in report["tests"] for c in t.get("cases", [t])))}
     for finding in report['findings']:
         finding['id'] = hash_json([finding['kind'], sorted(finding['tests']), sorted(finding['other_tests'])])[:24]
         finding['evidence_sha256'] = hash_json([report['evidence'], finding['shared'], finding['unique'], finding['other_unique'], finding.get('assessment')])
 
 
-def compare_reports(report, baseline):
+def compare_reports(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
     if baseline.get('schema_version') != report['schema_version'] or not baseline.get('evidence'):
         raise ValueError('baseline lacks compatible review evidence; regenerate it')
     healthy = all(not r['errors'] and not r['pytest_exit_code'] for r in [report, baseline])
@@ -47,7 +50,7 @@ def compare_reports(report, baseline):
             'note': 'Resolved requires successful runs with identical scope and collected inventory.'}
 
 
-def apply_reviews(report, document):
+def apply_reviews(report: dict[str, Any], document: dict[str, Any]) -> None:
     if document.get('schema_version') != 1 or not isinstance(document.get('reviews'), list):
         raise ValueError('invalid suppression document')
     entries = {}
@@ -71,17 +74,17 @@ def apply_reviews(report, document):
                          'note': 'Reviewed findings remain in JSON. Changed evidence invalidates suppression.'}
 
 
-def review_template(report):
+def review_template(report: dict[str, Any]) -> dict[str, Any]:
     return {'schema_version': 1, 'reviews': [
         {'id': f['id'], 'evidence_sha256': f['evidence_sha256'], 'reason': '', 'reviewed_at': ''}
         for f in report['findings']]}
 
 
-def write_html(report, destination):
+def write_html(report: dict[str, Any], destination: str | Path) -> None:
     # The viewer reads no files. Embed bounded snippets only when current bytes
     # match the report hash, so changed source cannot masquerade as measured code.
-    sources = {}
-    referenced = {}
+    sources: dict[str, dict[str, Any]] = {}
+    referenced: dict[str, set[int]] = {}
     for finding in report['findings']:
         for field in ('shared', 'unique', 'other_unique'):
             for file, arcs in finding[field].items():
@@ -110,6 +113,7 @@ def write_html(report, destination):
 label{display:inline-block;margin:.5em}input,select{padding:.5em}article{background:white;padding:1em;margin:1em 0;border:1px solid #cbd5df;border-radius:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}summary{cursor:pointer}h2{font-size:18px}small{color:#465568}</style>
 <h1>Coverage overlap review</h1><p id="warning"></p>
+<section id="diagnostics"></section>
 <label>Module or test <input id="query" type="search"></label>
 <label>Conclusion <select id="status"><option value="">All</option></select></label>
 <label>Minimum total seconds <input id="duration" type="number" min="0" step="0.01" value="0"></label>
@@ -124,6 +128,14 @@ for(const status of [...new Set(report.findings.map(f=>f.assessment.status))].so
  const option=document.createElement('option');option.value=status;option.textContent=status.replaceAll('_',' ');get('status').append(option);
 }
 function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
+const diagnostics=get('diagnostics');
+for(const t of report.tests){
+ if(t.cases){const group=node('details','');group.append(node('summary',t.nodeid+' · '+t.cases.length+' cases'+(t.comparison_complete?'':' · incomplete')),node('pre',JSON.stringify(t.cases,null,2)));diagnostics.append(group);}
+ if(t.fixture_only) diagnostics.append(node('p',t.nodeid+' · fixture-only coverage'));
+}
+if(report.fixture_selection) diagnostics.append(node('p','Fixture collection '+JSON.stringify(report.fixture_selection)));
+for(const f of [...(report.fixture_findings||[]),...(report.removable_statements||[])])
+ diagnostics.append(node('p',[f.kind,f.name,f.nodeid,f.file,f.line,f.delete].filter(Boolean).join(' · ')));
 function render(){
  const query=get('query').value.toLowerCase(),status=get('status').value;
  const minimum=Number(get('duration').value)||0, hide=get('hide').checked;

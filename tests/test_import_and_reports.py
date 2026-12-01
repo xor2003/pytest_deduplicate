@@ -1,9 +1,13 @@
+from __future__ import annotations
+
+import argparse
 import copy
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,7 +18,7 @@ from tests.test_features import PAIR, load_report
 
 @pytest.mark.parametrize('workers', [0, 2])
 @pytest.mark.parametrize('context_manager', [False, True])
-def test_import_real_pytest_cov_and_reject_stale_data(tmp_path, workers, context_manager):
+def test_import_real_pytest_cov_and_reject_stale_data(tmp_path: Path, workers: int, context_manager: bool) -> None:
     pytest.importorskip('pytest_cov')
     pytest.importorskip('xdist')
     for name, source in PAIR.items():
@@ -71,11 +75,11 @@ def test_import_real_pytest_cov_and_reject_stale_data(tmp_path, workers, context
     assert load_report(tmp_path)['findings'] == []
 
 
-def test_phase_only_comparison_excludes_fixture_overlap(tmp_path):
+def test_phase_only_comparison_excludes_fixture_overlap(tmp_path: Path) -> None:
     files = {'product.py': 'def fixture():\n    return 1\ndef body():\n    return 2\n',
              'conftest.py': 'import pytest, product\n@pytest.fixture\ndef common():\n    product.fixture()\n    yield\n    product.fixture()\n',
              'test_example.py': 'import product\ndef test_a(common):\n    pass\ndef test_b(common):\n    pass\ndef test_c(common):\n    assert product.body() == 2\n'}
-    result = run_suite(tmp_path, files, '--source', 'product.py', '--json', 'report.json')
+    result = run_suite(tmp_path, files, '--source', 'product.py', '--coverage-phase', 'all', '--json', 'report.json')
     assert result.returncode == 0, result.stderr
     report = load_report(tmp_path)
     assert any(f['kind'] == 'identical' for f in report['findings'])
@@ -87,7 +91,7 @@ def test_phase_only_comparison_excludes_fixture_overlap(tmp_path):
     assert load_report(tmp_path)['findings'] == []
 
 
-def test_review_invalidation_and_baseline_scope(tmp_path):
+def test_review_invalidation_and_baseline_scope(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, '--source', 'product.py', '--json', 'report.json')
     assert result.returncode == 0, result.stderr
     report = load_report(tmp_path)
@@ -109,7 +113,7 @@ def test_review_invalidation_and_baseline_scope(tmp_path):
         apply_reviews(report, document)
 
 
-def test_html_cli_and_real_source_change_invalidate_review(tmp_path):
+def test_html_cli_and_real_source_change_invalidate_review(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, '--source', 'product.py', '--json', 'report.json',
                        '--html', 'report.html', '--review-template', 'reviews.json')
     assert result.returncode == 0, result.stderr
@@ -133,7 +137,7 @@ def test_html_cli_and_real_source_change_invalidate_review(tmp_path):
     assert load_report(tmp_path)['findings'][0]['review']['status'] == 'needs_revalidation'
 
 
-def test_snapshot_limit_and_confirmation_trials(tmp_path):
+def test_snapshot_limit_and_confirmation_trials(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, '--source', 'product.py', '--mutations', '1', '--json', 'report.json')
     assert result.returncode == 0, result.stderr
     mutations = load_report(tmp_path)['mutations']
@@ -147,7 +151,7 @@ def test_snapshot_limit_and_confirmation_trials(tmp_path):
 
 
 @pytest.mark.parametrize('flag', ['--cov-append', '--no-cov'])
-def test_manifest_cannot_rebind_old_coverage(tmp_path, flag):
+def test_manifest_cannot_rebind_old_coverage(tmp_path: Path, flag: str) -> None:
     pytest.importorskip('pytest_cov')
     for name, source in PAIR.items():
         (tmp_path / name).write_text(source)
@@ -161,7 +165,7 @@ def test_manifest_cannot_rebind_old_coverage(tmp_path, flag):
     assert 'active fresh non-append' in json.loads((tmp_path / 'outcomes.json').read_text())['errors'][0]
 
 
-def test_inconsistent_mutant_repeats_cannot_distinguish(tmp_path, monkeypatch):
+def test_inconsistent_mutant_repeats_cannot_distinguish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest_deduplicate_checks as checks
     from pytest_deduplicate import parse_args
     run = run_suite(tmp_path, PAIR, '--source', 'product.py', '--json', 'report.json')
@@ -169,8 +173,9 @@ def test_inconsistent_mutant_repeats_cannot_distinguish(tmp_path, monkeypatch):
     report = load_report(tmp_path)
     ids = [t['nodeid'] for t in report['tests']]
     original = {t['nodeid']: t for t in report['tests']}
-    repeats = {}
-    def fake_run(root, options, pytest_args, selected, order):
+    repeats: dict[str, int] = {}
+    def fake_run(root: Path, options: argparse.Namespace, pytest_args: list[str], selected: list[str] | None, order: list[str] | None) -> dict[str, Any]:
+        assert selected
         nodeid = selected[0]
         test = copy.deepcopy(original[nodeid])
         changed = (root / 'product.py').read_text() != PAIR['product.py']

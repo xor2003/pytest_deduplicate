@@ -4,21 +4,23 @@ The explicit staging list excludes unrelated local Cython experiments and
 untracked setup.py files. No network is used for installing the built wheel;
 build, setuptools, wheel, pytest and coverage must already be installed.
 """
+from __future__ import annotations
+
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import venv
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_FILES = ("pyproject.toml", "README.md", "LICENSE", "pytest_deduplicate.py", "pytest_deduplicate_checks.py", "pytest_deduplicate_review.py", "pytest_deduplicate_import.py", "pytest_deduplicate_index.py", "pytest_deduplicate_artifacts.py")
 
 
-def main():
+def main() -> None:
     with tempfile.TemporaryDirectory(prefix="pytest-deduplicate-wheel-") as temp:
         work = Path(temp).resolve()
         source = work / "source"

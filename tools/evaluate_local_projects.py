@@ -1,18 +1,21 @@
 """Bounded real-project runs; reports/logs stay in an explicit output directory."""
+from __future__ import annotations
+
 import argparse
-from collections import Counter
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
+from collections import Counter
+from pathlib import Path
+from typing import Any
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'pytest_deduplicate.py'
 
 
-def fingerprint(root):
+def fingerprint(root: Path) -> dict[str, Any]:
     """Hash current tracked source/config bytes, including local modifications."""
     paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).split(b'\0')
     digest = hashlib.sha256()
@@ -27,13 +30,13 @@ def fingerprint(root):
             'dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '-uno'], cwd=root))}
 
 
-def observations(report):
+def observations(report: dict[str, Any]) -> dict[str, Any]:
     return {t['nodeid']: {'eligible': t['eligible'], 'file_arcs': t['file_arcs'],
                          'phases': {k: (v['outcome'], v['xfail']) for k, v in t['phases'].items()}}
             for t in report['tests']}
 
 
-def summarize(reports):
+def summarize(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return {'runs': {mode: {'tests': len(r['tests']), 'exit_code': r['exit_code'],
                            'elapsed': r['elapsed'], 'errors': r['errors'],
                            'empty_coverage_tests': sum(not t['file_arcs'] for t in r['tests']),
@@ -42,7 +45,7 @@ def summarize(reports):
             'collector_parity': observations(reports['contexts']) == observations(reports['restart'])}
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--python', required=True)
@@ -55,7 +58,9 @@ def main():
     root, output = args.root.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     before = fingerprint(root)
-    reports, commands, wall = {}, {}, {}
+    reports: dict[str, dict[str, Any]] = {}
+    commands = {}
+    wall = {}
     for mode in ('contexts', 'restart'):
         target = output / (mode + '.json')
         command = [str(Path(args.python).absolute()), str(SCRIPT), '--collector', mode, '--json', str(target)]

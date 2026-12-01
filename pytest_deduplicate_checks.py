@@ -1,9 +1,11 @@
 """Opt-in fresh-process stability, sampled mutation and collector benchmarks."""
+from __future__ import annotations
+
+import argparse
 import ast
 import copy
 import json
 import os
-from pathlib import Path
 import random
 import shutil
 import signal
@@ -13,14 +15,17 @@ import sys
 import tempfile
 import time
 import tokenize
-
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 SCRIPT = Path(__file__).with_name("pytest_deduplicate.py").resolve()
 
 
-def fingerprint(test):
+def fingerprint(test: dict[str, Any]) -> dict[str, Any]:
     """Ignore timings, retaining outcomes and exact measured file/arc identities."""
     return {
+        "cases": [(c["nodeid"], fingerprint(c)) for c in test.get("cases", [])],
         "eligible": test["eligible"], "file_arcs": test["file_arcs"],
         "phase_file_arcs": test.get('phase_file_arcs'),
         "phases": {name: (phase["outcome"], phase["xfail"])
@@ -28,13 +33,13 @@ def fingerprint(test):
     }
 
 
-def candidate_ids(report, limit):
+def candidate_ids(report: dict[str, Any], limit: int) -> tuple[list[str], list[str]]:
     from pytest_deduplicate_review import select_candidates
     selection = select_candidates(report, limit)
     return selection['selected'], selection['unchecked']
 
 
-def rebase(value, original, destination):
+def rebase(value: str, original: Path, destination: Path) -> str:
     """Move absolute paths under the project into a sandbox, including omit globs."""
     value = str(value)
     prefix = str(original) + os.sep
@@ -45,7 +50,7 @@ def rebase(value, original, destination):
     return value
 
 
-def run_child(root, options, pytest_args, selected=None, order=None, collector=None):
+def run_child(root: Path, options: argparse.Namespace, pytest_args: list[str], selected: list[str] | None=None, order: list[str] | None=None, collector: str | None=None) -> dict[str, Any]:
     root = Path(root).resolve()
     with tempfile.TemporaryDirectory(prefix="pytest-deduplicate-run-") as temp:
         output = Path(temp) / "report.json"
@@ -80,7 +85,7 @@ def run_child(root, options, pytest_args, selected=None, order=None, collector=N
             log, _ = process.communicate()
             return {"status": "timeout", "wall_seconds": time.perf_counter() - started,
                     "log_tail": log[-2000:]}
-        result = {"status": "complete", "returncode": process.returncode,
+        result: dict[str, Any] = {"status": "complete", "returncode": process.returncode,
                   "wall_seconds": time.perf_counter() - started}
         try:
             result["report"] = json.loads(output.read_text())
@@ -91,15 +96,15 @@ def run_child(root, options, pytest_args, selected=None, order=None, collector=N
         return result
 
 
-def compact_run(run):
+def compact_run(run: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in run.items() if key != "report"}
 
 
-def check_stability(report, options, pytest_args, candidates, unchecked):
+def check_stability(report: dict[str, Any], options: argparse.Namespace, pytest_args: list[str], candidates: list[str], unchecked: list[str]) -> dict[str, Any]:
     baseline = {test["nodeid"]: test for test in report["tests"]}
-    results = {nodeid: {"status": "stable_in_checked_runs", "observations": []} for nodeid in candidates}
+    results: dict[str, dict[str, Any]] = {nodeid: {"status": "stable_in_checked_runs", "observations": []} for nodeid in candidates}
     rng = random.Random(options.seed)
-    trials = []
+    trials: list[tuple[str, list[str]]] = []
     for repeat in range(options.stability_runs):
         trials.extend((f"isolated-{repeat + 1}", [nodeid]) for nodeid in candidates)
         if len(candidates) > 1:
@@ -130,29 +135,36 @@ def check_stability(report, options, pytest_args, candidates, unchecked):
             "tests": results, "unchecked": unchecked}
 
 
-def mutations_for_source(source):
+def mutations_for_source(source: str) -> Iterator[dict[str, Any]]:
     """Yield independent, single-line edits; leave line numbers/encoding intact.
 
     This deliberately small operator set samples faults. It is not a complete
     mutation engine and matching outcomes never imply semantic equivalence.
     """
     tree = ast.parse(source)
-    swaps = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Add,
-             ast.Div: ast.Mult, ast.FloorDiv: ast.Mult, ast.Mod: ast.Mult,
-             ast.GtE: ast.Gt, ast.Gt: ast.GtE, ast.LtE: ast.Lt, ast.Lt: ast.LtE,
+    binary_swaps: dict[type[ast.operator], type[ast.operator]] = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Add,
+             ast.Div: ast.Mult, ast.FloorDiv: ast.Mult, ast.Mod: ast.Mult}
+    compare_swaps: dict[type[ast.cmpop], type[ast.cmpop]] = {ast.GtE: ast.Gt, ast.Gt: ast.GtE, ast.LtE: ast.Lt, ast.Lt: ast.LtE,
              ast.Eq: ast.NotEq, ast.NotEq: ast.Eq}
     lines = source.splitlines(keepends=True)
     seen = set()
     functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     for node in sorted(ast.walk(tree), key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0))):
-        if not hasattr(node, "end_lineno") or node.end_lineno != node.lineno:
+        if not isinstance(node, (ast.Compare, ast.BinOp, ast.Constant)) or node.end_lineno != node.lineno:
             continue
-        mutated = copy.deepcopy(node)
-        if isinstance(node, ast.BinOp) and type(node.op) in swaps:
-            mutated.op = swaps[type(node.op)]()
-        elif isinstance(node, ast.Compare) and type(node.ops[0]) in swaps:
-            mutated.ops[0] = swaps[type(node.ops[0])]()
-        elif isinstance(node, ast.Constant) and type(node.value) in (bool, int):
+        mutated: ast.expr
+        operator: str
+        if isinstance(node, ast.BinOp) and type(node.op) in binary_swaps:
+            mutated = copy.deepcopy(node)
+            operator = type(node.op).__name__
+            mutated.op = binary_swaps[type(node.op)]()
+        elif isinstance(node, ast.Compare) and type(node.ops[0]) in compare_swaps:
+            mutated = copy.deepcopy(node)
+            operator = type(node.ops[0]).__name__
+            mutated.ops[0] = compare_swaps[type(node.ops[0])]()
+        elif isinstance(node, ast.Constant) and isinstance(node.value, int):
+            mutated = copy.deepcopy(node)
+            operator = type(node.value).__name__
             mutated.value = not node.value if type(node.value) is bool else node.value + 1
         else:
             continue
@@ -171,18 +183,17 @@ def mutations_for_source(source):
             compile(text, "<mutant>", "exec")
         except SyntaxError:
             continue
-        enclosing = [n for n in functions if n.lineno <= node.lineno <= n.end_lineno]
-        owner = min(enclosing, key=lambda n: n.end_lineno - n.lineno) if enclosing else None
+        enclosing = [n for n in functions if n.lineno <= node.lineno <= (n.end_lineno or n.lineno)]
+        owner = min(enclosing, key=lambda n: (n.end_lineno or n.lineno) - n.lineno) if enclosing else None
         yield {"function": f"{owner.name}:{owner.lineno}" if owner else '<module>',
-               "operator": type(node.op).__name__ if isinstance(node, ast.BinOp) else
-                           type(node.ops[0]).__name__ if isinstance(node, ast.Compare) else type(node.value).__name__,
+               "operator": operator,
                "line": node.lineno, "column": node.col_offset + 1,
                "before": before, "after": replacement, "source": text}
 
 
-def mutation_outcome(run, nodeid, filename, line):
+def mutation_outcome(run: dict[str, Any], nodeid: str, filename: str, line: int) -> str:
     if run["status"] != "complete":
-        return run["status"]
+        return str(run["status"])
     tests = [test for test in run["report"]["tests"] if test["nodeid"] == nodeid]
     if len(tests) != 1:
         return "error"
@@ -204,7 +215,7 @@ def mutation_outcome(run, nodeid, filename, line):
     return "inconclusive"
 
 
-def check_mutations(report, options, pytest_args, candidates, unchecked):
+def check_mutations(report: dict[str, Any], options: argparse.Namespace, pytest_args: list[str], candidates: list[str], unchecked: list[str]) -> dict[str, Any]:
     root = Path.cwd().resolve()
     result = {"experimental": True, "operator_set": "single-line arithmetic, comparisons, integer/boolean constants",
               "limit": options.mutations, "unchecked": unchecked, "baseline": {}, "mutants": [], "comparisons": []}
@@ -213,14 +224,14 @@ def check_mutations(report, options, pytest_args, candidates, unchecked):
             result["error"] = "Mutation source must be inside the current project directory"
             return result
     observations = {test["nodeid"]: test for test in report["tests"]}
-    measured = {}
+    measured: dict[str, set[int]] = {}
     for nodeid in candidates:
         for filename, arcs in observations[nodeid]["file_arcs"].items():
             path = (root / filename).resolve()
             if path.is_relative_to(root) and any(path == Path(s).resolve() or Path(s).resolve() in path.parents for s in options.source):
                 measured.setdefault(filename, set()).update(line for arc in arcs for line in arc if line > 0)
-    buckets = {}
-    seen_per_bucket = {}
+    buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    seen_per_bucket: dict[tuple[str, str, str], int] = {}
     rng = random.Random(options.seed)
     for filename, lines in sorted(measured.items()):
         path = root / filename
@@ -243,8 +254,8 @@ def check_mutations(report, options, pytest_args, candidates, unchecked):
                             bucket[slot] = edit
         except (OSError, SyntaxError, UnicodeError) as exc:
             result.setdefault("skipped_files", []).append({"file": filename, "reason": str(exc)})
-    edits = []
-    schedules = {}
+    edits: list[dict[str, Any]] = []
+    schedules: dict[str, list[tuple[str, str, str]]] = {}
     for key in sorted(buckets):
         schedules.setdefault(key[0], []).append(key)
     filenames = sorted(schedules)
@@ -271,8 +282,8 @@ def check_mutations(report, options, pytest_args, candidates, unchecked):
     if not candidates or not edits:
         result["status"] = "no_candidates" if not candidates else "no_supported_mutants"
         return result
-    with tempfile.TemporaryDirectory(prefix="pytest-deduplicate-mutations-") as temp:
-        temp = Path(temp).resolve()
+    with tempfile.TemporaryDirectory(prefix="pytest-deduplicate-mutations-") as temp_dir:
+        temp = Path(temp_dir).resolve()
         snapshot = temp / "snapshot"
         ignored = shutil.ignore_patterns(".git", ".venv", "venv", "__pycache__", "*.pyc", ".pytest_cache", ".mypy_cache", ".ruff_cache", "build", "dist", ".tox", ".nox", "node_modules", ".idea")
         total = 0
@@ -352,9 +363,9 @@ def check_mutations(report, options, pytest_args, candidates, unchecked):
     return result
 
 
-def benchmark_collectors(options, pytest_args):
-    samples = {name: [] for name in ("off", "restart", "contexts")}
-    observations = {name: [] for name in samples}
+def benchmark_collectors(options: argparse.Namespace, pytest_args: list[str]) -> dict[str, Any]:
+    samples: dict[str, list[float]] = {name: [] for name in ("off", "restart", "contexts")}
+    observations: dict[str, list[dict[str, dict[str, Any]]]] = {name: [] for name in samples}
     failures = []
     for repeat in range(options.benchmark_collectors):
         modes = list(samples)
@@ -379,7 +390,7 @@ def benchmark_collectors(options, pytest_args):
             "note": "Fresh-process wall times include interpreter and pytest startup; no automatic default change."}
 
 
-def run_checks(report, options, pytest_args):
+def run_checks(report: dict[str, Any], options: argparse.Namespace, pytest_args: list[str]) -> None:
     from pytest_deduplicate_review import select_candidates
     report["selection"] = select_candidates(report, options.max_candidates)
     candidates, unchecked = report["selection"]["selected"], report["selection"]["unchecked"]

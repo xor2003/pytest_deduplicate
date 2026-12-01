@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.test_analyzer import run_suite
-
 
 PAIR = {
     "product.py": "def nonnegative(x):\n    return x >= 0\n",
@@ -11,12 +14,13 @@ PAIR = {
 }
 
 
-def load_report(tmp_path):
-    return json.loads((tmp_path / "report.json").read_text())
+def load_report(tmp_path: Path) -> dict[str, Any]:
+    report: dict[str, Any] = json.loads((tmp_path / "report.json").read_text())
+    return report
 
 
 @pytest.mark.parametrize("collector", ["restart", "contexts"])
-def test_source_and_explainable_json(tmp_path, collector):
+def test_source_and_explainable_json(tmp_path: Path, collector: str) -> None:
     result = run_suite(tmp_path, dict(PAIR, helper="unused"), "--source", "product.py",
                        "--collector", collector, "--json", "report.json")
     assert result.returncode == 0, result.stdout + result.stderr
@@ -34,7 +38,7 @@ def test_source_and_explainable_json(tmp_path, collector):
         assert set(test["phases"]) == {"setup", "call", "teardown"}
 
 
-def test_omit_and_json_stdout(tmp_path):
+def test_omit_and_json_stdout(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", ".", "--omit", "*/product.py", "--json", "-")
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
@@ -43,7 +47,7 @@ def test_omit_and_json_stdout(tmp_path):
     assert "2 passed" in result.stderr
 
 
-def test_contexts_match_restart_with_all_phases(tmp_path):
+def test_contexts_match_restart_with_all_phases(tmp_path: Path) -> None:
     files = {
         "product.py": "def setup():\n    return 1\ndef call(x):\n    if x:\n        return 2\n    return 3\ndef teardown():\n    return 4\n",
         "conftest.py": "import pytest, product\n@pytest.fixture\ndef work():\n    product.setup()\n    yield\n    product.teardown()\n",
@@ -51,7 +55,7 @@ def test_contexts_match_restart_with_all_phases(tmp_path):
     }
     snapshots = []
     for collector in ("restart", "contexts"):
-        result = run_suite(tmp_path, files, "--source", "product.py", "--collector", collector, "--json", "report.json")
+        result = run_suite(tmp_path, files, "--source", "product.py", "--collector", collector, "--coverage-phase", "all", "--json", "report.json")
         assert result.returncode == 0, result.stdout + result.stderr
         snapshots.append([test["file_arcs"] for test in load_report(tmp_path)["tests"]])
     assert snapshots[0] == snapshots[1]
@@ -62,7 +66,7 @@ def test_contexts_match_restart_with_all_phases(tmp_path):
         assert [-7, 8] in arcs
 
 
-def test_stability_detects_order_dependency(tmp_path):
+def test_stability_detects_order_dependency(tmp_path: Path) -> None:
     files = {
         "product.py": "ready = False\ndef initialize():\n    global ready\n    ready = True\ndef value():\n    if ready:\n        return 1\n    return 0\n",
         "test_example.py": "from product import initialize, value\ndef test_initialize():\n    initialize()\ndef test_a():\n    assert value() == 1\ndef test_b():\n    assert value() == 1\n",
@@ -75,7 +79,7 @@ def test_stability_detects_order_dependency(tmp_path):
     assert any(test["trial"].startswith("reverse-order") for test in stability["tests"]["test_example.py::test_a"]["observations"])
 
 
-def test_stability_limit_and_stable_pair(tmp_path):
+def test_stability_limit_and_stable_pair(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", "product.py", "--stability-runs", "1",
                        "--max-candidates", "1", "--json", "report.json")
     assert result.returncode == 0, result.stdout + result.stderr
@@ -84,7 +88,7 @@ def test_stability_limit_and_stable_pair(tmp_path):
     assert len(stability["unchecked"]) == 2
 
 
-def test_mutants_distinguish_equal_coverage_and_preserve_source(tmp_path):
+def test_mutants_distinguish_equal_coverage_and_preserve_source(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", "product.py", "--mutations", "1", "--json", "report.json")
     assert result.returncode == 0, result.stdout + result.stderr
     mutations = load_report(tmp_path)["mutations"]
@@ -96,13 +100,13 @@ def test_mutants_distinguish_equal_coverage_and_preserve_source(tmp_path):
     assert (tmp_path / "product.py").read_text() == PAIR["product.py"]
 
 
-def test_mutation_requires_explicit_scope(tmp_path):
+def test_mutation_requires_explicit_scope(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--mutations", "1")
     assert result.returncode == 2
     assert "requires explicit --source" in result.stderr
 
 
-def test_benchmark_reports_samples_and_parity(tmp_path):
+def test_benchmark_reports_samples_and_parity(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", "product.py", "--benchmark-collectors", "1", "--json", "report.json")
     assert result.returncode == 0, result.stdout + result.stderr
     benchmark = load_report(tmp_path)["benchmark"]
@@ -112,25 +116,25 @@ def test_benchmark_reports_samples_and_parity(tmp_path):
     assert all(len(values) == 1 for values in benchmark["samples_seconds"].values())
 
 
-def test_timeout_is_not_a_killed_mutant():
+def test_timeout_is_not_a_killed_mutant() -> None:
     from pytest_deduplicate_checks import mutation_outcome
     assert mutation_outcome({"status": "timeout"}, "test_a", "product.py", 2) == "timeout"
 
 
-def test_invalid_scope_and_counts(tmp_path):
+def test_invalid_scope_and_counts(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", "absent")
     assert result.returncode == 2
     result = run_suite(tmp_path, PAIR, "--stability-runs", "-1")
     assert result.returncode == 2
 
 
-def test_collection_failure_skips_checks(tmp_path):
+def test_collection_failure_skips_checks(tmp_path: Path) -> None:
     result = run_suite(tmp_path, {"test_bad.py": "raise RuntimeError()\n"}, "--stability-runs", "1", "--json", "report.json")
     assert result.returncode == 2
     assert load_report(tmp_path)["checks"]["status"] == "not_run"
 
 
-def test_contexts_do_not_leak_failed_test_coverage(tmp_path):
+def test_contexts_do_not_leak_failed_test_coverage(tmp_path: Path) -> None:
     files = {
         "product.py": "def a():\n    return 1\ndef b():\n    return 2\n",
         "test_example.py": "from product import a, b\ndef test_fail():\n    assert a() == 0\ndef test_pass():\n    assert b() == 2\n",
@@ -143,16 +147,16 @@ def test_contexts_do_not_leak_failed_test_coverage(tmp_path):
     assert report["findings"] == []
 
 
-def test_real_optional_check_timeout_is_inconclusive(tmp_path):
+def test_real_optional_check_timeout_is_inconclusive(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", "product.py", "--stability-runs", "1",
                        "--max-candidates", "2", "--check-timeout", "0.001", "--json", "report.json")
     assert result.returncode == 0, result.stdout + result.stderr
-    result = next(iter(load_report(tmp_path)["stability"]["tests"].values()))
-    assert result["status"] == "inconclusive"
-    assert result["observations"][0]["status"] == "timeout"
+    trial = next(iter(load_report(tmp_path)["stability"]["tests"].values()))
+    assert trial["status"] == "inconclusive"
+    assert trial["observations"][0]["status"] == "timeout"
 
 
-def test_containment_json_has_exact_extra_arcs(tmp_path):
+def test_containment_json_has_exact_extra_arcs(tmp_path: Path) -> None:
     files = {
         "product.py": "def value(x):\n    if x:\n        return 1\n    return 2\n",
         "test_example.py": "from product import value\ndef test_small():\n    assert value(True) == 1\ndef test_other():\n    assert value(False) == 2\ndef test_both():\n    assert value(True) == 1\n    assert value(False) == 2\n",
@@ -168,7 +172,7 @@ def test_containment_json_has_exact_extra_arcs(tmp_path):
     assert combined["shared_arc_count"] == 5
 
 
-def test_unknown_optional_child_failure_is_reported(tmp_path):
+def test_unknown_optional_child_failure_is_reported(tmp_path: Path) -> None:
     # An initializer writes a file that removes the module before rerun collection.
     files = dict(PAIR)
     files["conftest.py"] = "from pathlib import Path\ndef pytest_sessionfinish(session):\n    Path('product.py').unlink(missing_ok=True)\n"
@@ -179,7 +183,7 @@ def test_unknown_optional_child_failure_is_reported(tmp_path):
     assert status == "inconclusive"
 
 
-def test_configured_sysmon_cannot_disable_context_measurement(tmp_path):
+def test_configured_sysmon_cannot_disable_context_measurement(tmp_path: Path) -> None:
     import coverage
     if coverage.version_info[:2] < (7, 9):
         pytest.skip("run:core configuration was added in coverage 7.9")
@@ -191,9 +195,10 @@ def test_configured_sysmon_cannot_disable_context_measurement(tmp_path):
     assert all(test["file_arcs"] == {"product.py": [[-1, 2], [2, -1]]} for test in report["tests"])
 
 
-def test_report_paths_on_another_windows_drive():
+def test_report_paths_on_another_windows_drive() -> None:
     import os
     from pathlib import Path
+
     from pytest_deduplicate import report_path
     if os.name != "nt":
         pytest.skip("Windows drive-relative path behavior")
