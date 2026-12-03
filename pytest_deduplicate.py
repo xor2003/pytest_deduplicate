@@ -599,7 +599,7 @@ def main(args=None):
     if options.html:
         write_html(report, options.html)
     if options.json:
-        content = json.dumps(report, indent=2, sort_keys=True) + "\n"
+        content = json.dumps(report, separators=(',', ':'), sort_keys=True) + "\n"
         if options.json == "-":
             print(content, end="")
         else:
