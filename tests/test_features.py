@@ -24,6 +24,8 @@ def test_source_and_explainable_json(tmp_path: Path, collector: str) -> None:
     result = run_suite(tmp_path, dict(PAIR, helper="unused"), "--source", "product.py",
                        "--collector", collector, "--json", "report.json")
     assert result.returncode == 0, result.stdout + result.stderr
+    raw = (tmp_path / "report.json").read_text()
+    assert raw.endswith("\n") and raw.count("\n") == 1
     report = load_report(tmp_path)
     assert report["schema_version"] == 1
     assert len(report["tests"]) == 2
@@ -41,6 +43,7 @@ def test_source_and_explainable_json(tmp_path: Path, collector: str) -> None:
 def test_omit_and_json_stdout(tmp_path: Path) -> None:
     result = run_suite(tmp_path, PAIR, "--source", ".", "--omit", "*/product.py", "--json", "-")
     assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.endswith("\n") and result.stdout.count("\n") == 1
     report = json.loads(result.stdout)
     assert report["findings"] == []
     assert all(not test["file_arcs"] for test in report["tests"])
