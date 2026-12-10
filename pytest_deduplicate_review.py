@@ -1,4 +1,7 @@
-"""Conservative evidence aggregation and bounded comparison selection."""
+"""Conservative evidence aggregation and bounded comparison selection.
+
+PYTEST_DONT_REWRITE
+"""
 from __future__ import annotations
 
 from typing import Any

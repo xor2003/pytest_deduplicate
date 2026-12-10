@@ -3,6 +3,8 @@
 Load with pytest -p pytest_deduplicate_import --cov=... --cov-branch
 --cov-context=test --deduplicate-outcomes outcomes.json. xdist is supported by
 collecting worker inventories and validating the final combined coverage file.
+
+PYTEST_DONT_REWRITE
 """
 from __future__ import annotations
 

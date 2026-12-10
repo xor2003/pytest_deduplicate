@@ -1,4 +1,7 @@
-"""Opt-in fresh-process stability, sampled mutation and collector benchmarks."""
+"""Opt-in fresh-process stability, sampled mutation and collector benchmarks.
+
+PYTEST_DONT_REWRITE
+"""
 from __future__ import annotations
 
 import argparse
