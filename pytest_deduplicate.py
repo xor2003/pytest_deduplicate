@@ -574,7 +574,7 @@ def build_report(plugin: FindDuplicateCoverage, exit_code: int, elapsed: float, 
     for case in plugin.observations:
         functions.setdefault(case.get("function_id", case["nodeid"]), []).append(case)
     for identity, cases in functions.items():
-        observation = cases[0]
+        observation: dict[str, Any] = cases[0]
         parametrized = len(cases) > 1 or identity != observation["nodeid"]
         if parametrized:
             phases = {}
@@ -601,7 +601,7 @@ def build_report(plugin: FindDuplicateCoverage, exit_code: int, elapsed: float, 
                 k: union_arcs(c["phase_file_arcs"][k] for c in cases)
                 if all(c.get("phase_file_arcs", {}).get(k) is not None for c in cases) else None
                 for k in phases}
-        test = dict(observation, file_arcs=serialize_arcs(observation["file_arcs"], path_cache))
+        test: dict[str, Any] = dict(observation, file_arcs=serialize_arcs(observation["file_arcs"], path_cache))
         if 'phase_file_arcs' in observation:
             test['phase_file_arcs'] = {phase: serialize_arcs(arcs, path_cache) if arcs is not None else None
                                        for phase, arcs in observation['phase_file_arcs'].items()}

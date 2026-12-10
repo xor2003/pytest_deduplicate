@@ -10,9 +10,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -r requirements.txt hypothesis mypy==2.4.0 ruff==0.16.10 lizard==1.24.1
+      - run: python -m pip install -r requirements.txt hypothesis ty==1.1.0 ruff==0.16.10 lizard==1.24.1
       - name: Type check every tracked Python file
-        run: git ls-files -z '*.py' | xargs -0 mypy
+        run: ty check --python "$(command -v python)" --output-format=github --no-progress
       - name: Lint every tracked Python file
         run: git ls-files -z '*.py' | xargs -0 ruff check
       - name: Check function complexity, length and argument count

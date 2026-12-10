@@ -31,7 +31,7 @@ def child(source: str, metrics_path: str | Path, report_path: str | Path) -> int
             metrics['hits' if filename in self._source_path_cache else 'misses'] += 1
             return cast("Path | None", original(self, filename))
         analyzer.FindDuplicateCoverage.source_path = source_path
-    status = analyzer.main(['--source', 'app', '--coverage-phase', 'call', '--json', report_path, '-q', 'tests'])
+    status = analyzer.main(['--source', 'app', '--coverage-phase', 'call', '--json', str(report_path), '-q', 'tests'])
     Path(metrics_path).write_text(json.dumps(metrics))
     return int(status)
 
@@ -75,7 +75,7 @@ def main() -> int:
     (root / 'tests' / 'test_cases.py').write_text('\n'.join(tests) + '\n')
     sources = {'baseline': str(Path(options.baseline_source).resolve()),
                'cached': str(Path(options.candidate_source).resolve())}
-    result = {'modules': options.modules, 'tests': options.tests, 'python': sys.version, 'samples_seconds': {mode: [] for mode in sources}, 'observations': []}
+    result: dict[str, Any] = {'modules': options.modules, 'tests': options.tests, 'python': sys.version, 'samples_seconds': {mode: [] for mode in sources}, 'observations': []}
     env = dict(os.environ, PYTEST_DISABLE_PLUGIN_AUTOLOAD='1', COVERAGE_RCFILE='/dev/null')
     env.pop('PYTEST_ADDOPTS', None)
     expected = None

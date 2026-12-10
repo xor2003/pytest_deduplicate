@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from coverage import CoverageData
 
@@ -78,7 +79,7 @@ def main() -> None:
     fixture(root, options.modules, options.tests)
     sources = {'baseline': str(Path(options.baseline_source).resolve()),
                'candidate': str(Path(options.candidate_source).resolve())}
-    result = {'modules': options.modules, 'tests': options.tests, 'phases': 3, 'python': sys.version,
+    result: dict[str, Any] = {'modules': options.modules, 'tests': options.tests, 'phases': 3, 'python': sys.version,
               'samples_seconds': {mode: [] for mode in sources}, 'observations': []}
     env = dict(os.environ, COVERAGE_RCFILE=os.devnull)
     expected = None

@@ -104,7 +104,7 @@ class OutcomeManifest:
             outcome.get_result().deduplicate_function_id = item.parent.nodeid + "::" + item.originalname
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        file, line, _ = report.location
+        file, line, _ = cast("tuple[str, int | None, str]", report.location)
         test = self.tests.setdefault(report.nodeid, {'nodeid': report.nodeid,
             'location': {'file': file, 'line': (line or 0) + 1}, 'phases': {}})
         if hasattr(report, "deduplicate_function_id"):

@@ -220,7 +220,7 @@ def mutation_outcome(run: dict[str, Any], nodeid: str, filename: str, line: int)
 
 def check_mutations(report: dict[str, Any], options: argparse.Namespace, pytest_args: list[str], candidates: list[str], unchecked: list[str]) -> dict[str, Any]:
     root = Path.cwd().resolve()
-    result = {"experimental": True, "operator_set": "single-line arithmetic, comparisons, integer/boolean constants",
+    result: dict[str, Any] = {"experimental": True, "operator_set": "single-line arithmetic, comparisons, integer/boolean constants",
               "limit": options.mutations, "unchecked": unchecked, "baseline": {}, "mutants": [], "comparisons": []}
     for source in options.source:
         if not Path(source).resolve().is_relative_to(root):
