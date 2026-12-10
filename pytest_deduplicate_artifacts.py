@@ -1,4 +1,7 @@
-"""Stable review identities, conservative baseline diffs and standalone HTML."""
+"""Stable review identities, conservative baseline diffs and standalone HTML.
+
+PYTEST_DONT_REWRITE
+"""
 from __future__ import annotations
 
 import hashlib

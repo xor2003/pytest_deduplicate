@@ -1,4 +1,7 @@
-"""Exact interned arc sets with an inverted index; no similarity heuristics."""
+"""Exact interned arc sets with an inverted index; no similarity heuristics.
+
+PYTEST_DONT_REWRITE
+"""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator

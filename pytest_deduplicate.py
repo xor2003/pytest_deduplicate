@@ -1,4 +1,8 @@
 #!/usr/bin/env python
+"""Report observed test coverage overlap with optional stability and mutation checks.
+
+PYTEST_DONT_REWRITE
+"""
 from __future__ import annotations
 
 import argparse

@@ -6,6 +6,7 @@ build, setuptools, wheel, pytest and coverage must already be installed.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
@@ -34,6 +35,12 @@ def main() -> None:
             assert "pytest_deduplicate.py" in archive.namelist()
             assert {name for name in RELEASE_FILES if name.endswith('.py')} <= set(archive.namelist())
             assert not any(name.endswith((".so", ".pyd", ".pyx")) for name in archive.namelist())
+            # pytest marks these top-level modules and packages for rewriting and warns about any the
+            # command imported before pytest.main, unless the docstring opts out.
+            for name in archive.namelist():
+                if ("/" not in name and name.endswith(".py")) or (name.count("/") == 1 and name.endswith("/__init__.py")):
+                    docstring = ast.get_docstring(ast.parse(archive.read(name))) or ""
+                    assert "PYTEST_DONT_REWRITE" in docstring, f"{name} docstring needs PYTEST_DONT_REWRITE"
         envdir = work / "venv"
         venv.EnvBuilder(with_pip=True, system_site_packages=True).create(envdir)
         bindir = envdir / ("Scripts" if os.name == "nt" else "bin")
@@ -67,7 +74,18 @@ def main() -> None:
         (consumer / "test_example.py").write_text("def test_fail():\n    assert False\n")
         failed = subprocess.run([str(command), "-q"], cwd=consumer, env=env, capture_output=True)
         assert failed.returncode == 1
-        print("Wheel installation, installed imports, context collection, optional checks and exit codes passed.")
+        strict = work / "strict"
+        strict.mkdir()
+        (strict / "product.py").write_text("def positive(x):\n    return x >= 0\n")
+        (strict / "test_example.py").write_text("from product import positive\ndef test_zero():\n    assert positive(0)\n")
+        (strict / "pytest.ini").write_text("[pytest]\nfilterwarnings = error\n")
+        autoload_env = {key: value for key, value in env.items() if key != "PYTEST_DISABLE_PLUGIN_AUTOLOAD"}
+        strict_run = subprocess.run([str(command), "--source", "product.py", "--json", "-", "-q", "-p", "no:cacheprovider"],
+                                    cwd=strict, env=autoload_env, text=True, capture_output=True, timeout=60)
+        assert strict_run.returncode == 0, strict_run.stdout + strict_run.stderr
+        assert json.loads(strict_run.stdout)["tests"]
+        print("Wheel installation, installed imports, context collection, optional checks, exit codes "
+              "and plugin autoload with warnings as errors passed.")
 
 
 if __name__ == "__main__":
